@@ -69,9 +69,17 @@ result = pipeline.predict(
 print(json.dumps(result.to_dict(), indent=2))
 ```
 
-Set `OPENAI_API_KEY` before using `OpenAIResponseGenerator`. The generator prompt
-is evidence-bounded and explicitly forbids invented policy. For offline tests,
-use `TemplateResponseGenerator`.
+Set `OPENAI_API_KEY` before using `OpenAIResponseGenerator`, or create a `.env`
+file from `.env.example`. For OpenAI-compatible providers, set `LLM_API_KEY`,
+`LLM_BASE_URL`, and `LLM_MODEL`, or pass them to the demo:
+
+```powershell
+python run_full_pipeline_demo.py --use-llm --llm-api-key "your-key" --llm-model "gpt-4.1-mini"
+python run_full_pipeline_demo.py --use-llm --llm-api-key "your-key" --llm-base-url "https://api.openai.com/v1" --llm-model "gpt-4.1-mini"
+```
+
+The generator prompt is evidence-bounded and explicitly forbids invented policy.
+For offline tests, use `TemplateResponseGenerator`.
 
 ## Verification
 

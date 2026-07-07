@@ -1,5 +1,7 @@
 import json
-from typing import List, Protocol
+import os
+from pathlib import Path
+from typing import List, Optional, Protocol
 
 from .schemas import ComplaintPrediction, RetrievedCase
 
@@ -28,24 +30,103 @@ def build_prompt(complaint_text: str, prediction: ComplaintPrediction, cases: Li
 
 
 class OpenAIResponseGenerator:
-    def __init__(self, model: str = "gpt-4.1-mini", client=None):
+    """LLM response generator using OpenAI or OpenAI-compatible chat APIs."""
+
+    def __init__(
+        self,
+        model: Optional[str] = None,
+        api_key: Optional[str] = None,
+        base_url: Optional[str] = None,
+        client=None,
+        prefer_responses_api: bool = False,
+    ):
+        load_dotenv()
+        load_dotenv(Path(__file__).resolve().parents[1] / ".env")
         if client is None:
             try:
                 from openai import OpenAI
             except ImportError as exc:
                 raise ImportError("Install openai to use OpenAIResponseGenerator") from exc
-            client = OpenAI()
+            api_key = api_key or os.getenv("OPENAI_API_KEY") or os.getenv("LLM_API_KEY") or os.getenv("GROQ_API_KEY")
+            base_url = base_url or os.getenv("OPENAI_BASE_URL") or os.getenv("LLM_BASE_URL") or os.getenv("GROQ_BASE_URL")
+            if not api_key:
+                raise ValueError(
+                    "Missing LLM API key. Set OPENAI_API_KEY, LLM_API_KEY, or GROQ_API_KEY in your environment "
+                    "or pass api_key=... to OpenAIResponseGenerator."
+                )
+            model = model or os.getenv("OPENAI_MODEL") or os.getenv("LLM_MODEL") or os.getenv("GROQ_MODEL")
+            if api_key.startswith("gsk_"):
+                base_url = base_url or "https://api.groq.com/openai/v1"
+                if not model or model == "gpt-4.1-mini":
+                    model = "llama-3.1-8b-instant"
+            kwargs = {"api_key": api_key}
+            if base_url:
+                kwargs["base_url"] = base_url
+            client = OpenAI(**kwargs)
         self.client = client
-        self.model = model
+        self.model = model or os.getenv("OPENAI_MODEL") or os.getenv("LLM_MODEL") or os.getenv("GROQ_MODEL") or "gpt-4.1-mini"
+        self.prefer_responses_api = prefer_responses_api
 
     def generate(self, complaint_text: str, prediction: ComplaintPrediction, cases: List[RetrievedCase]) -> str:
+        prompt = build_prompt(complaint_text, prediction, cases)
+        methods = [self._generate_with_chat_completions, self._generate_with_responses_api]
+        if self.prefer_responses_api:
+            methods.reverse()
+
+        errors = []
+        for method in methods:
+            try:
+                return method(prompt)
+            except Exception as exc:
+                errors.append(f"{method.__name__}: {exc}")
+                continue
+
+        raise RuntimeError(
+            "LLM API call failed. Check the API key, base URL, model name, and provider endpoint. "
+            + " | ".join(errors)
+        )
+
+    def _generate_with_chat_completions(self, prompt: str) -> str:
+        response = self.client.chat.completions.create(
+            model=self.model,
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": prompt},
+            ],
+            temperature=0.2,
+        )
+        content = response.choices[0].message.content
+        if isinstance(content, list):
+            content = "".join(part.get("text", "") if isinstance(part, dict) else str(part) for part in content)
+        if not content:
+            raise ValueError("chat completion returned no message content")
+        return content.strip()
+
+    def _generate_with_responses_api(self, prompt: str) -> str:
         response = self.client.responses.create(
             model=self.model,
             instructions=SYSTEM_PROMPT,
-            input=build_prompt(complaint_text, prediction, cases),
+            input=prompt,
             temperature=0.2,
         )
+        if not response.output_text:
+            raise ValueError("responses API returned no output_text")
         return response.output_text.strip()
+
+
+def load_dotenv(path: os.PathLike | str = ".env") -> None:
+    env_path = Path(path)
+    if not env_path.exists():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
 
 
 class TemplateResponseGenerator:

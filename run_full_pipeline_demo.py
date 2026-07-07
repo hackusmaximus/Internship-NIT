@@ -99,7 +99,10 @@ def parse_args():
         "--complaint-text",
         default="My order was delayed and support has not responded even after multiple attempts.",
     )
-    parser.add_argument("--use-openai", action="store_true")
+    parser.add_argument("--use-openai", "--use-llm", dest="use_llm", action="store_true")
+    parser.add_argument("--llm-api-key", default=None)
+    parser.add_argument("--llm-base-url", default=None)
+    parser.add_argument("--llm-model", default=None)
     return parser.parse_args()
 
 
@@ -261,7 +264,15 @@ def main():
     complaint_layer = ComplaintIntelligenceLayer.load(args.complaint_layer)
     encoder = SentenceTransformerEncoder()
     retriever = FaissComplaintRetriever.load(args.rag_index, encoder)
-    generator = OpenAIResponseGenerator() if args.use_openai else TemplateResponseGenerator()
+    generator = (
+        OpenAIResponseGenerator(
+            api_key=args.llm_api_key,
+            base_url=args.llm_base_url,
+            model=args.llm_model,
+        )
+        if args.use_llm
+        else TemplateResponseGenerator()
+    )
     pipeline = McformerComplaintPipeline(
         mcformer=mcformer,
         complaint_layer=complaint_layer,

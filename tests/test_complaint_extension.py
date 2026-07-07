@@ -1,9 +1,11 @@
 import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
 
 import pandas as pd
 import torch
 
-from complaint_intelligence.generation import TemplateResponseGenerator
+from complaint_intelligence.generation import OpenAIResponseGenerator, TemplateResponseGenerator
 from complaint_intelligence.layer import ComplaintIntelligenceLayer
 from complaint_intelligence.mcformer_adapter import MCFORMER_INPUT_KEYS, McformerInference
 from complaint_intelligence.pipeline import McformerComplaintPipeline
@@ -42,6 +44,25 @@ class RecordingModel(torch.nn.Module):
         return torch.tensor([2.0], device=self.anchor.device)
 
 
+class FakeChatCompletions:
+    def __init__(self):
+        self.request = None
+
+    def create(self, **kwargs):
+        self.request = kwargs
+        message = SimpleNamespace(content="Thanks, we will check this and follow up shortly.")
+        choice = SimpleNamespace(message=message)
+        return SimpleNamespace(choices=[choice])
+
+
+class RecordingOpenAIClient:
+    kwargs = None
+
+    def __init__(self, **kwargs):
+        RecordingOpenAIClient.kwargs = kwargs
+        self.chat = SimpleNamespace(completions=FakeChatCompletions())
+
+
 class ComplaintExtensionTest(unittest.TestCase):
     def test_mcformer_adapter_preserves_forward_contract(self):
         model = RecordingModel()
@@ -69,6 +90,31 @@ class ComplaintExtensionTest(unittest.TestCase):
         self.assertIn(payload["severity"], {"Low", "Medium", "High"})
         self.assertEqual(len(payload["retrieved_cases"]), 1)
         self.assertTrue(payload["generated_response"])
+
+    def test_openai_generator_uses_chat_completions_api(self):
+        completions = FakeChatCompletions()
+        client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+        generator = OpenAIResponseGenerator(model="test-model", client=client)
+        prediction = SimpleNamespace(
+            severity="Medium",
+            resolution_type="Assisted Chat",
+            estimated_resolution_time="8 hours",
+        )
+        cases = [RetrievedCase("late delivery", "Checked status", "Assisted Chat", "Medium", "Resolved", .9)]
+
+        response = generator.generate("delivery is late", prediction, cases)
+
+        self.assertIn("follow up", response)
+        self.assertEqual(completions.request["model"], "test-model")
+        self.assertEqual(completions.request["messages"][0]["role"], "system")
+        self.assertIn("delivery is late", completions.request["messages"][1]["content"])
+
+    def test_groq_key_defaults_to_groq_endpoint_and_model(self):
+        with patch.dict("sys.modules", {"openai": SimpleNamespace(OpenAI=RecordingOpenAIClient)}):
+            generator = OpenAIResponseGenerator(api_key="gsk_test")
+
+        self.assertEqual(RecordingOpenAIClient.kwargs["base_url"], "https://api.groq.com/openai/v1")
+        self.assertEqual(generator.model, "llama-3.1-8b-instant")
 
 
 if __name__ == "__main__":
