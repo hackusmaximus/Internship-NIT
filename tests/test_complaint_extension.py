@@ -1,6 +1,8 @@
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
+from pathlib import Path
+import tempfile
 
 import pandas as pd
 import torch
@@ -10,6 +12,8 @@ from complaint_intelligence.layer import ComplaintIntelligenceLayer
 from complaint_intelligence.mcformer_adapter import MCFORMER_INPUT_KEYS, McformerInference
 from complaint_intelligence.pipeline import McformerComplaintPipeline
 from complaint_intelligence.schemas import RetrievedCase
+from predict_and_evaluate import load_model_for_bin
+import mcformer_kaggle_optimized as trainmod
 
 
 def training_data():
@@ -64,6 +68,27 @@ class RecordingOpenAIClient:
 
 
 class ComplaintExtensionTest(unittest.TestCase):
+    def test_training_checkpoint_round_trips_with_vocabulary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint_dir = Path(directory)
+            model = trainmod.Mcformer(n_items=4, n_cates=3, max_len=20)
+            checkpoint = {
+                "model_state_dict": model.state_dict(),
+                "n_items": 4,
+                "n_cates": 3,
+                "max_len": 20,
+                "config": {"embed_dim": trainmod.EMBED_DIM, "d_model": trainmod.D_MODEL,
+                           "n_head": trainmod.N_HEAD, "n_layers": trainmod.N_LAYERS},
+                "item_map": {101: 1, 102: 2},
+                "cate_map": {9: 1},
+            }
+            torch.save(checkpoint, checkpoint_dir / "mcformer_5_20_best.pt")
+            bundle = load_model_for_bin(checkpoint_dir, "5_20", 5, 20)
+            self.assertIsNotNone(bundle)
+            self.assertEqual(bundle.encoding_mode, "checkpoint:item_map/cate_map")
+            self.assertTrue(bundle.item_map)
+            self.assertTrue(bundle.cate_map)
+
     def test_mcformer_adapter_preserves_forward_contract(self):
         model = RecordingModel()
         adapter = McformerInference(model)

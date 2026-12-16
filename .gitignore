@@ -1,4 +1,11 @@
-UserBehavior.csv
 *.pt
+*.zip
+*.exe
+.venv/
 __pycache__/
 *.pyc
+UserBehavior.csv
+outputs/
+outputs-*/
+prediction_results/
+artifacts/clean_ppt_preview/
