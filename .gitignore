@@ -9,3 +9,6 @@ outputs/
 outputs-*/
 prediction_results/
 artifacts/clean_ppt_preview/
+artifacts/complaint_layer.joblib
+artifacts/part2_evaluation_metrics.json
+artifacts/rag/

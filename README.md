@@ -70,12 +70,13 @@ python -m unittest tests.test_complaint_extension -v
 
 ## Complaint and retrieval prototype
 
-See [README_EXTENSION.md](README_EXTENSION.md) for complaint-layer training, FAISS index creation, and the demo pipeline. This extension requires separately prepared complaint and resolution data. The checked-in metrics are prototype results; template response scores do not measure LLM answer quality.
+See [README_EXTENSION.md](README_EXTENSION.md) for complaint-layer training, FAISS index creation, and the demo pipeline. This extension requires separately prepared complaint and resolution data. Template response scores do not measure LLM answer quality.
 
 ## Main files
 
 - `mcformer_kaggle_optimized.py`: configurable training and evaluation.
 - `predict_and_evaluate.py`: inference/evaluation from saved checkpoints.
-- `model.py`, `dataset.py`, `run.py`: original baseline implementation.
+- `evaluate_part2_metrics.py`: optional offline evaluation of the complaint/RAG prototype.
+- `model.py`, `dataset.py`: baseline model modules used by the optional demo.
 - `complaint_intelligence/`, `extension_cli.py`, `run_full_pipeline_demo.py`: optional complaint/RAG prototype.
 - `tests/`: extension and checkpoint tests.
